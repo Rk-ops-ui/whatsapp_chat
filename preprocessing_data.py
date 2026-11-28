@@ -52,7 +52,7 @@ def preprocess(data=None):
 
     
     df['user'] = df['user'].astype(str).str.strip()
-    df['message'] = df['message'].str.strip()
+    df['message'] = df['message'].astype(str).str.strip()
     df.drop_duplicates(inplace=True)
     df.reset_index(drop=True, inplace=True)
 
