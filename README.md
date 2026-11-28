@@ -1,6 +1,6 @@
-# 💬 WhatsApp Chat Analyzer — TriNet Associate Data Scientist Portfolio Project
+# 💬 WhatsApp Chat Analyzer —
 
-A comprehensive WhatsApp chat analysis project demonstrating end-to-end data science capabilities directly aligned with the **TriNet Associate Data Scientist** job description: data cleaning, EDA, feature engineering, hypothesis testing, machine learning (regression, classification, clustering, forecasting), NLP, GenAI prompt engineering experimentation, and an interactive Streamlit dashboard.
+A comprehensive WhatsApp chat analysis project demonstrating end-to-end data science capabilities directly aligned with thedata cleaning, EDA, feature engineering, hypothesis testing, machine learning (regression, classification, clustering, forecasting), NLP, GenAI prompt engineering experimentation, and an interactive Streamlit dashboard.
 
 ---
 
@@ -122,16 +122,5 @@ To run all validation checks:
 ```bash
 python test_all.py
 ```
-Output:
-```
-============================================================
-TEST 1: Testing preprocessing_data.py standalone and import: ✅ 710 rows, 18 columns.
-TEST 2: Testing Phase 1 - Data Quality Report: ✅ Validated.
-TEST 3: Testing Phase 2 - EDA & Visualizations: ✅ Validated.
-TEST 4: Testing Phase 3 - Hypothesis Testing: ✅ H1, H2, H3 Validated.
-TEST 5: Testing Phase 4 - Machine Learning Models: ✅ Regression, Classification, Clustering, ARIMA Validated.
-TEST 6: Testing Phase 5 - NLP & Sentiment Analysis: ✅ Sentiment & LDA Validated.
-TEST 7: Testing Phase 5.3 - GenAI & Prompt Engineering: ✅ Validated.
-🎉 ALL TESTS PASSED SUCCESSFULLY!
-============================================================
-```
+
+`
