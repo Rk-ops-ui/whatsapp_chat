@@ -80,12 +80,20 @@ def safe_int(val):
         return 0
 
 
+def is_not_notification(series):
+    """Filter out group notifications regardless of case or delimiter."""
+    s = series.astype(str).str.lower().str.strip()
+    return ~s.isin(['group_notification', 'group-notification', 'group notification'])
+
+
 def ensure_columns(df):
     """Ensure all required feature columns exist in df, computing them safely if missing."""
     df = df.copy()
     if 'date' in df.columns:
         if not pd.api.types.is_datetime64_any_dtype(df['date']):
             df['date'] = pd.to_datetime(df['date'], errors='coerce')
+        if 'only_date' not in df.columns:
+            df['only_date'] = df['date'].dt.date
         if 'month_num' not in df.columns:
             df['month_num'] = df['date'].dt.month
         if 'day_name' not in df.columns:
@@ -98,8 +106,22 @@ def ensure_columns(df):
             df['day'] = df['date'].dt.day
         if 'hour' not in df.columns:
             df['hour'] = df['date'].dt.hour
+        if 'minute' not in df.columns:
+            df['minute'] = df['date'].dt.minute
+        if 'second' not in df.columns:
+            df['second'] = df['date'].dt.second
         if 'period' not in df.columns:
-            df['period'] = df['date'].dt.strftime('%p')
+            period = []
+            for hour in df['hour']:
+                if pd.isna(hour):
+                    period.append('00-1')
+                elif int(hour) == 23:
+                    period.append('23-00')
+                elif int(hour) == 0:
+                    period.append('00-1')
+                else:
+                    period.append(f"{int(hour)}-{int(hour)+1}")
+            df['period'] = period
 
     if 'message' in df.columns:
         if df.empty:
@@ -159,7 +181,7 @@ def data_quality_report(df):
     """
     df = ensure_columns(df)
     total = len(df)
-    users_df = df[df['user'] != 'Group-Notification'] if 'user' in df.columns else df
+    users_df = df[is_not_notification(df['user'])] if 'user' in df.columns else df
     date_min = df['date'].min() if 'date' in df.columns else None
     date_max = df['date'].max() if 'date' in df.columns else None
     date_range_str = f"{date_min.strftime('%Y-%m-%d')} to {date_max.strftime('%Y-%m-%d')}" if (pd.notna(date_min) and pd.notna(date_max)) else "N/A"
@@ -176,7 +198,7 @@ def data_quality_report(df):
         'link_messages': safe_int(df['has_link'].sum()) if 'has_link' in df.columns else 0,
         'emoji_messages': safe_int(df['has_emoji'].sum()) if 'has_emoji' in df.columns else 0,
         'empty_messages': int(df['message'].astype(str).str.strip().eq('').sum()) if 'message' in df.columns else 0,
-        'group_notifications': int((df['user'] == 'Group-Notification').sum()) if 'user' in df.columns else 0,
+        'group_notifications': int((~is_not_notification(df['user'])).sum()) if 'user' in df.columns else 0,
         'avg_msg_length': round(float(users_df['msg_length'].mean()), 1) if ('msg_length' in users_df.columns and not users_df.empty and pd.notna(users_df['msg_length'].mean())) else 0.0,
         'avg_word_count': round(float(users_df['word_count'].mean()), 1) if ('word_count' in users_df.columns and not users_df.empty and pd.notna(users_df['word_count'].mean())) else 0.0,
     }
@@ -211,7 +233,7 @@ def most_busy_users(df):
     """
     Identify most active users by message count and relative percentage.
     """
-    users_df = df[df['user'] != 'Group-Notification']
+    users_df = df[is_not_notification(df['user'])]
     counts = users_df['user'].value_counts()
     percent = (
         users_df['user']
@@ -276,25 +298,26 @@ def activity_heatmap(selected_user, df):
     df = ensure_columns(df)
     temp = _filter_user(df, selected_user).copy()
     day_order = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-    all_hours = [f"{h:02d}-{(h+1) % 24:02d}" for h in range(24)]
+    all_periods = ['00-1'] + [f"{h}-{h+1}" for h in range(1, 23)] + ['23-00']
 
     if temp.empty:
-        return pd.DataFrame(0, index=day_order, columns=all_hours)
+        return pd.DataFrame(0, index=day_order, columns=all_periods)
 
-    temp['period_label'] = temp['hour'].apply(
-        lambda h: f"{int(h):02d}-{(int(h)+1) % 24:02d}" if pd.notna(h) else "00-01"
-    )
+    if 'period' not in temp.columns:
+        temp['period'] = temp['hour'].apply(
+            lambda h: '23-00' if h == 23 else ('00-1' if h == 0 else f"{int(h)}-{int(h)+1}") if pd.notna(h) else '00-1'
+        )
     pivot = temp.pivot_table(
-        index='day_name', columns='period_label', values='message',
+        index='day_name', columns='period', values='message',
         aggfunc='count', fill_value=0
     )
-    return pivot.reindex(index=day_order, columns=all_hours, fill_value=0)
+    return pivot.reindex(index=day_order, columns=all_periods, fill_value=0)
 
 
 def create_wordcloud(selected_user, df):
     """Generate WordCloud object removing media, notifications, and stop words."""
     temp = _filter_user(df, selected_user)
-    temp = temp[(temp['has_media'] == 0) & (temp['user'] != 'Group-Notification')]
+    temp = temp[(temp['has_media'] == 0) & is_not_notification(temp['user'])]
     text = ' '.join(temp['message'].astype(str).str.lower())
 
     words = [w for w in text.split() if w not in STOP_WORDS and len(w) > 1]
@@ -316,7 +339,7 @@ def create_wordcloud(selected_user, df):
 def most_common_words(selected_user, df, top_n=20):
     """Extract top N frequent words."""
     temp = _filter_user(df, selected_user)
-    temp = temp[(temp['has_media'] == 0) & (temp['user'] != 'Group-Notification')]
+    temp = temp[(temp['has_media'] == 0) & is_not_notification(temp['user'])]
 
     all_words = []
     for msg in temp['message'].astype(str):
@@ -369,7 +392,7 @@ def hypothesis_weekday_vs_weekend(df):
     """
     from scipy import stats
 
-    users_df = df[df['user'] != 'Group-Notification'].copy()
+    users_df = df[is_not_notification(df['user'])].copy()
     daily = users_df.groupby(users_df['date'].dt.date).agg(
         count=('message', 'size'),
         is_weekend=('is_weekend', 'first')
@@ -408,7 +431,7 @@ def hypothesis_msg_length_across_users(df):
     """
     from scipy import stats
 
-    users_df = df[(df['user'] != 'Group-Notification') & (df['has_media'] == 0)]
+    users_df = df[is_not_notification(df['user']) & (df['has_media'] == 0)]
     groups = [g['msg_length'].values for _, g in users_df.groupby('user')]
 
     if len(groups) < 2:
@@ -439,7 +462,7 @@ def hypothesis_response_time_vs_hour(df):
     """
     from scipy import stats
 
-    users_df = df[df['user'] != 'Group-Notification'].copy().sort_values('date')
+    users_df = df[is_not_notification(df['user'])].copy().sort_values('date')
     users_df['prev_date'] = users_df['date'].shift(1)
     users_df['response_time_min'] = (users_df['date'] - users_df['prev_date']).dt.total_seconds() / 60
     
@@ -479,7 +502,7 @@ def build_regression_model(df):
     from sklearn.ensemble import RandomForestRegressor
     from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
 
-    users_df = df[df['user'] != 'Group-Notification'].copy()
+    users_df = df[is_not_notification(df['user'])].copy()
     if users_df.empty:
         return {'success': False, 'error': 'No participant messages available for regression.'}
 
@@ -549,7 +572,7 @@ def build_classification_model(df):
     from sklearn.metrics import (accuracy_score, precision_score, recall_score,
                                   f1_score, confusion_matrix, classification_report)
 
-    users_df = df[(df['user'] != 'Group-Notification') & (df['has_media'] == 0)].copy()
+    users_df = df[is_not_notification(df['user']) & (df['has_media'] == 0)].copy()
 
     if users_df['user'].nunique() < 2:
         return {'success': False, 'error': 'Requires at least 2 distinct senders.'}
@@ -612,7 +635,7 @@ def build_clustering_model(df):
     from sklearn.metrics import silhouette_score
     from sklearn.decomposition import PCA
 
-    users_df = df[(df['user'] != 'Group-Notification') & (df['has_media'] == 0)].copy()
+    users_df = df[is_not_notification(df['user']) & (df['has_media'] == 0)].copy()
     if len(users_df) < 5:
         return {'success': False, 'error': 'Need at least 5 non-media messages for K-Means clustering.'}
 
@@ -669,7 +692,7 @@ def build_forecasting_model(df):
     from statsmodels.tsa.arima.model import ARIMA
     from sklearn.metrics import mean_squared_error, mean_absolute_error
 
-    users_df = df[df['user'] != 'Group-Notification'].copy()
+    users_df = df[is_not_notification(df['user'])].copy()
     if users_df.empty:
         return {'success': False, 'error': 'No participant messages available for forecasting.'}
     daily = users_df.groupby(users_df['date'].dt.date).size().reset_index(name='count')
@@ -751,11 +774,17 @@ def sentiment_by_user(df):
         df = add_sentiment(df)
     if df.empty or 'user' not in df.columns:
         return pd.DataFrame(columns=['mean', 'std', 'count'])
-    users_df = df[df['user'] != 'Group-Notification'].copy()
+    users_df = df[is_not_notification(df['user'])].copy()
     if users_df.empty:
         return pd.DataFrame(columns=['mean', 'std', 'count'])
-    users_df['sentiment'] = pd.to_numeric(users_df['sentiment'], errors='coerce').astype('float64')
-    return users_df.groupby('user')['sentiment'].agg(['mean', 'std', 'count']).round(3)
+    users_df['sentiment'] = pd.to_numeric(users_df['sentiment'], errors='coerce').fillna(0.0).astype('float64')
+    # Safe named aggregation compatible across Python 3.12, 3.14, and Pandas 2.2+
+    res = users_df.groupby('user')['sentiment'].agg(
+        mean='mean',
+        std='std',
+        count='count'
+    ).fillna(0.0).round(3)
+    return res
 
 
 def sentiment_timeline(selected_user, df):
@@ -765,7 +794,7 @@ def sentiment_timeline(selected_user, df):
     temp = _filter_user(df, selected_user)
     if temp.empty:
         return pd.DataFrame(columns=['date', 'avg_sentiment'])
-    temp = temp[temp['user'] != 'Group-Notification'].copy()
+    temp = temp[is_not_notification(temp['user'])].copy()
     if temp.empty:
         return pd.DataFrame(columns=['date', 'avg_sentiment'])
     temp['sentiment'] = pd.to_numeric(temp['sentiment'], errors='coerce').astype('float64')
@@ -782,7 +811,7 @@ def sentiment_distribution(selected_user, df):
     temp = _filter_user(df, selected_user)
     if temp.empty:
         return pd.Series(dtype='int64')
-    temp = temp[temp['user'] != 'Group-Notification']
+    temp = temp[is_not_notification(temp['user'])]
     if temp.empty:
         return pd.Series(dtype='int64')
     return temp['sentiment_label'].value_counts()
@@ -795,7 +824,7 @@ def topic_modelling(df, n_topics=5):
     from sklearn.feature_extraction.text import CountVectorizer
     from sklearn.decomposition import LatentDirichletAllocation
 
-    users_df = df[(df['user'] != 'Group-Notification') & (df['has_media'] == 0)]
+    users_df = df[is_not_notification(df['user']) & (df['has_media'] == 0)]
     texts = [str(t).lower() for t in users_df['message'] if len(str(t).split()) > 2]
 
     if len(texts) < 10:
@@ -853,7 +882,7 @@ def run_prompt_experiment(df, prompt_name, sample_size=15):
     3. Simulates model inference and performs disciplined output validation.
     4. Evaluates output quality against accuracy, format adherence, and relevance rubrics.
     """
-    users_df = df[(df['user'] != 'Group-Notification') & (df['has_media'] == 0)]
+    users_df = df[is_not_notification(df['user']) & (df['has_media'] == 0)]
     sample = users_df.tail(sample_size)
     chat_snippet = "\n".join([f"[{r['date'].strftime('%H:%M')}] {r['user']}: {r['message']}" for _, r in sample.iterrows()])
 
@@ -908,7 +937,7 @@ def get_user_list(df):
     """Sorted unique participants with 'Overall' prepended."""
     if df.empty or 'user' not in df.columns:
         return ['Overall']
-    users = df[df['user'] != 'Group-Notification']['user'].dropna().unique().tolist()
+    users = df[is_not_notification(df['user'])]['user'].dropna().unique().tolist()
     users.sort()
     users.insert(0, 'Overall')
     return users

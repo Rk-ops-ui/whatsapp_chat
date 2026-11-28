@@ -23,13 +23,15 @@ def run_tests():
     df = preprocess(raw_text)
     assert isinstance(df, pd.DataFrame), "Output must be a DataFrame"
     assert len(df) > 0, "DataFrame must not be empty"
-    expected_cols = ['date', 'user', 'message', 'year', 'month', 'day', 'hour',
-                     'minute', 'second', 'period', 'month_num', 'day_name',
-                     'msg_length', 'word_count', 'has_media', 'has_link',
-                     'has_emoji', 'is_weekend']
-    for col in expected_cols:
-        assert col in df.columns, f"Missing expected column: {col}"
-    print(f"✅ Preprocessing verified: {df.shape[0]} rows, {df.shape[1]} columns.")
+    user_cols = ['date', 'user', 'message', 'only_date', 'year', 'month_num', 'month', 'day', 'day_name', 'hour', 'minute', 'period']
+    for col in user_cols:
+        assert col in df.columns, f"Missing user preprocess column: {col}"
+    print(f"✅ User preprocess verified: {df.shape[0]} rows, {df.shape[1]} columns.")
+
+    import helper
+    df = helper.ensure_columns(df)
+    for col in ['msg_length', 'word_count', 'has_media', 'has_link', 'has_emoji', 'is_weekend']:
+        assert col in df.columns, f"Missing auxiliary feature: {col}"
 
     print("\n" + "=" * 60)
     print("TEST 2: Testing Phase 1 - Data Quality Report")
