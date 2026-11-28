@@ -28,10 +28,19 @@ st.sidebar.markdown("---")
 uploaded_file = st.sidebar.file_uploader("Upload a WhatsApp chat export (.txt)", type=["txt"])
 
 if uploaded_file is not None:
-    raw_data = uploaded_file.getvalue().decode("utf-8")
+    raw_bytes = uploaded_file.getvalue()
+    raw_data = None
+    for enc in ("utf-8-sig", "utf-8", "utf-16", "cp1252", "latin-1"):
+        try:
+            raw_data = raw_bytes.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if raw_data is None:
+        raw_data = raw_bytes.decode("utf-8", errors="replace")
 else:
     try:
-        with open("chat.txt", "r", encoding="utf-8") as f:
+        with open("chat.txt", "r", encoding="utf-8-sig") as f:
             raw_data = f.read()
         st.sidebar.info("Using default **chat.txt** from workspace.")
     except FileNotFoundError:
@@ -54,6 +63,10 @@ if df.empty:
         "Please make sure it is a standard WhatsApp `.txt` chat export "
         "(e.g., `[15/04/26, 11:18:47 AM] Name: Message` or `15/04/2026, 11:18 am - Name: Message`)."
     )
+    preview_lines = [line for line in raw_data.splitlines() if line.strip()][:3]
+    if preview_lines:
+        st.caption("First lines detected in file:")
+        st.code("\n".join(preview_lines), language="text")
     st.stop()
 
 user_list = helper.get_user_list(df)

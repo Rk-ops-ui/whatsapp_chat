@@ -3,38 +3,60 @@ import pandas as pd
 import emoji
 
 
-def _parse_with_pattern(data, pattern, date_formats=None, is_bracketed=True):
+def _best_datetime_parse(series, candidate_formats):
+    """Pick the datetime parsing strategy that yields the most valid (non-NaT) timestamps."""
+    best_parsed = pd.Series(pd.NaT, index=series.index)
+    best_count = -1
+
+    for fmt in candidate_formats:
+        parsed = pd.to_datetime(series, format=fmt, errors='coerce')
+        valid_count = int(parsed.notna().sum())
+        if valid_count == len(series):
+            return parsed
+        if valid_count > best_count:
+            best_count = valid_count
+            best_parsed = parsed
+
+    for dayfirst in (True, False):
+        parsed = pd.to_datetime(series, format='mixed', dayfirst=dayfirst, errors='coerce')
+        valid_count = int(parsed.notna().sum())
+        if valid_count > best_count:
+            best_count = valid_count
+            best_parsed = parsed
+
+    return best_parsed
+
+
+def _parse_with_pattern(data, pattern, date_formats=None, is_bracketed=True, flags=0):
     """Helper to split raw chat text using a timestamp regex pattern."""
-    messages = re.split(pattern, data)[1:]
-    dates = re.findall(pattern, data)
+    messages = re.split(pattern, data, flags=flags)[1:]
+    dates = re.findall(pattern, data, flags=flags)
 
     if not dates or len(messages) != len(dates):
         return pd.DataFrame()
 
     df = pd.DataFrame({"user_messages": messages, "message_date": dates})
 
-    # Clean bracket/dash delimiters from date string for parsing
     clean_dates = df['message_date'].str.strip()
     if is_bracketed:
-        # Try user's exact format first
+        # Try user's exact format first; fall back if any row fails to parse (e.g., DD/MM/YY)
         parsed = pd.to_datetime(clean_dates, format='[%m/%d/%y, %I:%M:%S %p]', errors='coerce')
-        if parsed.isna().all():
-            stripped = clean_dates.str.strip('[] ')
-            for fmt in (date_formats or []):
-                parsed = pd.to_datetime(stripped, format=fmt, errors='coerce')
-                if not parsed.isna().all():
-                    break
-            if parsed.isna().all():
-                parsed = pd.to_datetime(stripped, format='mixed', dayfirst=True, errors='coerce')
+        if parsed.isna().any():
+            stripped = (
+                clean_dates.str.strip('[] ')
+                .str.replace(r'\b([ap])\.m\.', lambda m: m.group(1).upper() + 'M', regex=True, case=False)
+                .str.replace(r'(\d)(am|pm)\b', r'\1 \2', regex=True, case=False)
+            )
+            best_parsed = _best_datetime_parse(stripped, date_formats or [])
+            if best_parsed.notna().sum() > parsed.notna().sum():
+                parsed = best_parsed
     else:
-        stripped = clean_dates.str.rstrip(' -')
-        parsed = pd.Series(pd.NaT, index=df.index)
-        for fmt in (date_formats or []):
-            parsed = pd.to_datetime(stripped, format=fmt, errors='coerce')
-            if not parsed.isna().all():
-                break
-        if parsed.isna().all():
-            parsed = pd.to_datetime(stripped, format='mixed', dayfirst=True, errors='coerce')
+        stripped = (
+            clean_dates.str.replace(r'[\s\-–]+$', '', regex=True)
+            .str.replace(r'\b([ap])\.m\.', lambda m: m.group(1).upper() + 'M', regex=True, case=False)
+            .str.replace(r'(\d)(am|pm)\b', r'\1 \2', regex=True, case=False)
+        )
+        parsed = _best_datetime_parse(stripped, date_formats or [])
 
     df['message_date'] = parsed
     df.rename(columns={"message_date": 'date'}, inplace=True)
@@ -47,18 +69,22 @@ def preprocess(data=None):
     """
     Preprocesses WhatsApp chat export text.
     Maintains the user's foundational parsing logic for iOS exports and falls
-    back cleanly to Android / 24-hour / DD-MM WhatsApp export formats if needed.
+    back cleanly to Android / 24-hour / DD-MM / dot / dash / a.m.-p.m. exports.
     """
     if data is None:
         with open('chat.txt', 'r', encoding='utf-8') as f:
             data = f.read()
 
-    # Normalize invisible Unicode spaces/marks & line endings
+    # Normalize invisible Unicode spaces/marks, BOM & line endings
     data = (
-        data.replace('\u202f', ' ')
+        data.lstrip('\ufeff')
+        .replace('\u202f', ' ')
+        .replace('\xa0', ' ')
         .replace('\u200e', '')
         .replace('\u200f', '')
+        .replace('\u200b', '')
         .replace('\r\n', '\n')
+        .replace('\r', '\n')
     )
 
     # 1. User's exact original pattern (iOS [M/D/YY, H:MM:SS AM/PM])
@@ -75,45 +101,43 @@ def preprocess(data=None):
         is_bracketed=True,
     )
 
-    # 2. Fallback patterns if uploaded chat uses a different WhatsApp export format
+    # 2. Universal fallback patterns for all WhatsApp export variants
     if df.empty:
+        date_part = r'\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}'
+        time_part = r'\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:AM|PM|am|pm|a\.m\.|p\.m\.))?'
         fallback_patterns = [
-            # iOS case-insensitive am/pm, optional seconds
+            # Any bracketed WhatsApp timestamp: [date, time] or [date time]
             (
-                r'\[\d{1,2}/\d{1,2}/\d{2,4},\s\d{1,2}:\d{2}(?::\d{2})?\s?(?:AM|PM|am|pm)\]',
+                rf'^\s*\[{date_part},?\s+{time_part}\]',
                 [
                     '%d/%m/%y, %I:%M:%S %p', '%m/%d/%y, %I:%M:%S %p',
                     '%d/%m/%Y, %I:%M:%S %p', '%m/%d/%Y, %I:%M:%S %p',
                     '%d/%m/%y, %I:%M %p', '%m/%d/%y, %I:%M %p',
                     '%d/%m/%Y, %I:%M %p', '%m/%d/%Y, %I:%M %p',
+                    '%d/%m/%y, %H:%M:%S', '%d/%m/%Y, %H:%M:%S',
+                    '%d/%m/%y, %H:%M', '%d/%m/%Y, %H:%M',
                 ],
                 True,
+                re.MULTILINE,
             ),
-            # iOS 24-hour format
+            # Any Android / unbracketed timestamp with dash/en-dash: date, time -
             (
-                r'\[\d{1,2}/\d{1,2}/\d{2,4},\s\d{1,2}:\d{2}(?::\d{2})?\]',
-                ['%d/%m/%y, %H:%M:%S', '%d/%m/%Y, %H:%M:%S', '%d/%m/%y, %H:%M', '%d/%m/%Y, %H:%M'],
-                True,
-            ),
-            
-            (
-                r'\d{1,2}/\d{1,2}/\d{2,4},\s\d{1,2}:\d{2}(?::\d{2})?\s?(?:AM|PM|am|pm)\s-\s',
+                rf'^\s*{date_part},?\s+{time_part}\s*[-–]\s*',
                 [
                     '%d/%m/%Y, %I:%M %p', '%m/%d/%Y, %I:%M %p',
                     '%d/%m/%y, %I:%M %p', '%m/%d/%y, %I:%M %p',
                     '%d/%m/%Y, %I:%M:%S %p', '%m/%d/%Y, %I:%M:%S %p',
+                    '%d/%m/%Y, %H:%M', '%d/%m/%y, %H:%M',
+                    '%d/%m/%Y, %H:%M:%S', '%d/%m/%y, %H:%M:%S',
+                    '%d-%m-%Y, %H:%M', '%d.%m.%Y, %H:%M',
+                    '%Y-%m-%d, %H:%M:%S', '%Y-%m-%d, %H:%M',
                 ],
                 False,
-            ),
-            # Android 24-hour format: DD/MM/YYYY, HH:MM -
-            (
-                r'\d{1,2}/\d{1,2}/\d{2,4},\s\d{1,2}:\d{2}(?::\d{2})?\s-\s',
-                ['%d/%m/%Y, %H:%M', '%d/%m/%y, %H:%M', '%d/%m/%Y, %H:%M:%S', '%d/%m/%y, %H:%M:%S'],
-                False,
+                re.MULTILINE,
             ),
         ]
-        for fb_pattern, fb_formats, bracketed in fallback_patterns:
-            df = _parse_with_pattern(data, fb_pattern, fb_formats, is_bracketed=bracketed)
+        for fb_pattern, fb_formats, bracketed, fb_flags in fallback_patterns:
+            df = _parse_with_pattern(data, fb_pattern, fb_formats, is_bracketed=bracketed, flags=fb_flags)
             if not df.empty:
                 break
 
