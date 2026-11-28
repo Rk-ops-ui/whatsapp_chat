@@ -50,7 +50,7 @@ def preprocess(data=None):
     # better approach
     df['period'] = df['date'].dt.strftime('%p')
 
-    # Data Cleaning (stripping whitespace, deduplicating)
+    
     df['user'] = df['user'].astype(str).str.strip()
     df['message'] = df['message'].str.strip()
     df.drop_duplicates(inplace=True)
