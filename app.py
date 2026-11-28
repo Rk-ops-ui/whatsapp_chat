@@ -51,7 +51,7 @@ else:
 @st.cache_data(show_spinner="Preprocessing chat with preprocessing_data.py…")
 def load_data(text):
     df = preprocess(text)
-
+    print(df)
     df = helper.add_sentiment(df)
     return df
 
