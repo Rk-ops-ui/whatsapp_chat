@@ -95,7 +95,7 @@ def preprocess(data=None):
                 ['%d/%m/%y, %H:%M:%S', '%d/%m/%Y, %H:%M:%S', '%d/%m/%y, %H:%M', '%d/%m/%Y, %H:%M'],
                 True,
             ),
-            # Android 12-hour format: DD/MM/YYYY, HH:MM am -
+            
             (
                 r'\d{1,2}/\d{1,2}/\d{2,4},\s\d{1,2}:\d{2}(?::\d{2})?\s?(?:AM|PM|am|pm)\s-\s',
                 [
