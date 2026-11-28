@@ -224,9 +224,9 @@ def monthly_timeline(selected_user, df):
 def daily_timeline(selected_user, df):
     """Daily message frequency."""
     temp = _filter_user(df, selected_user)
-    temp_date = temp['date'].dt.date
-    timeline = temp_date.value_counts().sort_index().reset_index()
+    timeline = temp.groupby(temp['date'].dt.floor('D')).size().reset_index(name='message_count')
     timeline.columns = ['date', 'message_count']
+    timeline['date'] = pd.to_datetime(timeline['date'])
     return timeline
 
 
@@ -710,8 +710,9 @@ def sentiment_timeline(selected_user, df):
         df = add_sentiment(df)
     temp = _filter_user(df, selected_user)
     temp = temp[temp['user'] != 'Group-Notification']
-    daily_sent = temp.groupby(temp['date'].dt.date)['sentiment'].mean().reset_index()
+    daily_sent = temp.groupby(temp['date'].dt.floor('D'))['sentiment'].mean().reset_index()
     daily_sent.columns = ['date', 'avg_sentiment']
+    daily_sent['date'] = pd.to_datetime(daily_sent['date'])
     return daily_sent
 
 

@@ -141,9 +141,11 @@ with tab2:
     # Daily timeline
     st.subheader("📆 Daily Timeline")
     dt = helper.daily_timeline(selected_user, df)
+    dt_dates = pd.to_datetime(dt['date'])
+    dt_counts = dt['message_count'].astype(float)
     fig, ax = plt.subplots(figsize=(14, 4))
-    ax.plot(dt['date'], dt['message_count'], color='#43A047', linewidth=1, alpha=0.8)
-    ax.fill_between(dt['date'], dt['message_count'], alpha=0.15, color='#43A047')
+    ax.plot(dt_dates, dt_counts, color='#43A047', linewidth=1, alpha=0.8)
+    ax.fill_between(dt_dates, dt_counts, alpha=0.15, color='#43A047')
     ax.set_ylabel("Daily Messages")
     ax.set_title("Daily Message Distribution")
     ax.grid(axis='y', alpha=0.3)
@@ -296,13 +298,15 @@ with tab5:
     # Sentiment timeline
     st.subheader("📈 Polarity Dynamics Over Time")
     sent_timeline = helper.sentiment_timeline(selected_user, df)
+    st_dates = pd.to_datetime(sent_timeline['date'])
+    st_vals = sent_timeline['avg_sentiment'].astype(float)
     fig, ax = plt.subplots(figsize=(14, 4))
-    ax.plot(sent_timeline['date'], sent_timeline['avg_sentiment'], color='#8E24AA', linewidth=1.2)
+    ax.plot(st_dates, st_vals, color='#8E24AA', linewidth=1.2)
     ax.axhline(y=0, color='gray', linestyle='--', alpha=0.5)
-    ax.fill_between(sent_timeline['date'], sent_timeline['avg_sentiment'],
-                     where=(sent_timeline['avg_sentiment'] >= 0), alpha=0.15, color='#43A047')
-    ax.fill_between(sent_timeline['date'], sent_timeline['avg_sentiment'],
-                     where=(sent_timeline['avg_sentiment'] < 0), alpha=0.15, color='#E53935')
+    ax.fill_between(st_dates, st_vals,
+                     where=(st_vals >= 0), alpha=0.15, color='#43A047')
+    ax.fill_between(st_dates, st_vals,
+                     where=(st_vals < 0), alpha=0.15, color='#E53935')
     ax.set_ylabel("Average Sentiment Score")
     ax.set_title("Daily Average Polarity Trend")
     ax.grid(axis='y', alpha=0.3)
