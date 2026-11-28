@@ -98,23 +98,6 @@ streamlit run app.py
 - 8 dedicated tabs covering all project phases from data quality to GenAI experiments.
 - Real-time participant filtering, interactive plots, and prompt testing.
 
----
-
-## 🎯 Direct Alignment with TriNet Associate Data Scientist JD
-
-| TriNet JD Requirement | Implemented Feature in Project | File & Location |
-|-----------------------|--------------------------------|-----------------|
-| **Data cleaning, transformation, and preparation** | Clean regex parsing, whitespace stripping, missing value handling | [preprocessing_data.py](file:///D:/whatsapp_chat_nalysis/preprocessing_data.py) |
-| **Assess data quality issues & data readiness** | Automated data quality report with missingness, duplicates, distributions | [helper.py](file:///D:/whatsapp_chat_nalysis/helper.py#L93) |
-| **Exploratory data analysis to identify patterns & anomalies** | Activity heatmaps, monthly/daily trends, z-score anomaly detection | [helper.py](file:///D:/whatsapp_chat_nalysis/helper.py#L125) |
-| **Hypothesis testing & structured analysis** | Welch's t-test, One-Way ANOVA, Spearman correlation | [helper.py](file:///D:/whatsapp_chat_nalysis/helper.py#L265) |
-| **Regression, classification, clustering, forecasting** | Linear Regression, RF, Logistic Regression, Naive Bayes, K-Means, ARIMA | [helper.py](file:///D:/whatsapp_chat_nalysis/helper.py#L358) |
-| **Model validation using standard metrics** | RMSE, MAE, $R^2$, Accuracy, Precision, Recall, F1, Silhouette, 5-Fold CV | [helper.py](file:///D:/whatsapp_chat_nalysis/helper.py#L380) |
-| **Exposure to NLP & LLM-based techniques** | Sentiment analysis, LDA topic modelling, prompt engineering experiments | [helper.py](file:///D:/whatsapp_chat_nalysis/helper.py#L600) |
-| **Prompt execution, output validation, model testing** | GenAI laboratory with 4 prompt templates, schema checks, validation rubric | [helper.py](file:///D:/whatsapp_chat_nalysis/helper.py#L690), [app.py](file:///D:/whatsapp_chat_nalysis/app.py#L400) |
-| **Reproducibility & Coding standards** | Modular structure, docstrings, typing, test suite | [test_all.py](file:///D:/whatsapp_chat_nalysis/test_all.py) |
-
----
 
 ## 🧪 Test Verification
 
