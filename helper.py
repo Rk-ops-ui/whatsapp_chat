@@ -83,7 +83,9 @@ def safe_int(val):
 def ensure_columns(df):
     """Ensure all required feature columns exist in df, computing them safely if missing."""
     df = df.copy()
-    if 'date' in df.columns and pd.api.types.is_datetime64_any_dtype(df['date']):
+    if 'date' in df.columns:
+        if not pd.api.types.is_datetime64_any_dtype(df['date']):
+            df['date'] = pd.to_datetime(df['date'], errors='coerce')
         if 'month_num' not in df.columns:
             df['month_num'] = df['date'].dt.month
         if 'day_name' not in df.columns:
@@ -100,35 +102,48 @@ def ensure_columns(df):
             df['period'] = df['date'].dt.strftime('%p')
 
     if 'message' in df.columns:
-        if 'msg_length' not in df.columns:
-            df['msg_length'] = df['message'].astype(str).str.len()
-        if 'word_count' not in df.columns:
-            df['word_count'] = df['message'].astype(str).str.split().str.len().fillna(0)
+        if df.empty:
+            for col in ['msg_length', 'word_count', 'has_media', 'has_link', 'has_emoji']:
+                if col not in df.columns:
+                    df[col] = pd.Series(dtype='int64')
+                else:
+                    df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0).astype('int64')
         else:
-            df['word_count'] = df['word_count'].fillna(0)
+            if 'msg_length' not in df.columns:
+                df['msg_length'] = df['message'].astype(str).str.len().fillna(0).astype('int64')
+            else:
+                df['msg_length'] = pd.to_numeric(df['msg_length'], errors='coerce').fillna(0).astype('int64')
 
-        if 'has_media' not in df.columns:
-            df['has_media'] = df['message'].astype(str).str.contains('omitted', case=False, na=False).astype(int)
-        else:
-            df['has_media'] = df['has_media'].fillna(0).astype(int)
+            if 'word_count' not in df.columns:
+                df['word_count'] = df['message'].astype(str).str.split().str.len().fillna(0).astype('int64')
+            else:
+                df['word_count'] = pd.to_numeric(df['word_count'], errors='coerce').fillna(0).astype('int64')
 
-        if 'has_link' not in df.columns:
-            df['has_link'] = df['message'].astype(str).apply(lambda x: 1 if re.search(r'https?://\S+', str(x)) else 0)
-        else:
-            df['has_link'] = df['has_link'].fillna(0).astype(int)
+            if 'has_media' not in df.columns:
+                df['has_media'] = df['message'].astype(str).str.contains('omitted', case=False, na=False).astype('int64')
+            else:
+                df['has_media'] = pd.to_numeric(df['has_media'], errors='coerce').fillna(0).astype('int64')
 
-        if 'has_emoji' not in df.columns:
-            try:
-                import emoji
-                df['has_emoji'] = df['message'].astype(str).apply(lambda x: 1 if any(c in emoji.EMOJI_DATA for c in str(x)) else 0)
-            except Exception:
-                emoji_pattern = re.compile(r'[\U00010000-\U0010ffff]', flags=re.UNICODE)
-                df['has_emoji'] = df['message'].astype(str).apply(lambda x: 1 if emoji_pattern.search(str(x)) else 0)
-        else:
-            df['has_emoji'] = df['has_emoji'].fillna(0).astype(int)
+            if 'has_link' not in df.columns:
+                df['has_link'] = df['message'].astype(str).apply(lambda x: 1 if re.search(r'https?://\S+', str(x)) else 0).astype('int64')
+            else:
+                df['has_link'] = pd.to_numeric(df['has_link'], errors='coerce').fillna(0).astype('int64')
+
+            if 'has_emoji' not in df.columns:
+                try:
+                    import emoji
+                    df['has_emoji'] = df['message'].astype(str).apply(lambda x: 1 if any(c in emoji.EMOJI_DATA for c in str(x)) else 0).astype('int64')
+                except Exception:
+                    emoji_pattern = re.compile(r'[\U00010000-\U0010ffff]', flags=re.UNICODE)
+                    df['has_emoji'] = df['message'].astype(str).apply(lambda x: 1 if emoji_pattern.search(str(x)) else 0).astype('int64')
+            else:
+                df['has_emoji'] = pd.to_numeric(df['has_emoji'], errors='coerce').fillna(0).astype('int64')
 
     if 'day_name' in df.columns and 'is_weekend' not in df.columns:
-        df['is_weekend'] = df['day_name'].isin(['Saturday', 'Sunday']).astype(int)
+        if df.empty:
+            df['is_weekend'] = pd.Series(dtype='int64')
+        else:
+            df['is_weekend'] = df['day_name'].isin(['Saturday', 'Sunday']).astype('int64')
 
     return df
 
@@ -212,18 +227,22 @@ def most_busy_users(df):
 def monthly_timeline(selected_user, df):
     """Messages aggregated by month and year."""
     temp = _filter_user(df, selected_user)
+    if temp.empty:
+        return pd.DataFrame(columns=['year', 'month_num', 'month', 'message_count', 'time'])
     timeline = (
         temp.groupby(['year', 'month_num', 'month'])
         .size()
         .reset_index(name='message_count')
     )
-    timeline['time'] = timeline['month'] + '-' + timeline['year'].astype(str)
+    timeline['time'] = timeline['month'].astype(str) + '-' + timeline['year'].astype(str)
     return timeline
 
 
 def daily_timeline(selected_user, df):
     """Daily message frequency."""
     temp = _filter_user(df, selected_user)
+    if temp.empty:
+        return pd.DataFrame(columns=['date', 'message_count'])
     timeline = temp.groupby(temp['date'].dt.floor('D')).size().reset_index(name='message_count')
     timeline.columns = ['date', 'message_count']
     timeline['date'] = pd.to_datetime(timeline['date'])
@@ -328,11 +347,13 @@ def detect_anomaly_days(df):
     Detect chat traffic spikes using z-score threshold (z > 2).
     JD: 'Conduct exploratory data analysis to identify patterns, trends, and anomalies'
     """
+    if df.empty:
+        return pd.DataFrame(columns=['date', 'count', 'z_score', 'is_anomaly'])
     daily = df.groupby(df['date'].dt.date).size().reset_index(name='count')
     daily.columns = ['date', 'count']
     mean_val = daily['count'].mean()
     std_val = daily['count'].std()
-    daily['z_score'] = ((daily['count'] - mean_val) / std_val).round(2) if std_val > 0 else 0.0
+    daily['z_score'] = ((daily['count'] - mean_val) / std_val).round(2) if (pd.notna(std_val) and std_val > 0) else 0.0
     daily['is_anomaly'] = daily['z_score'].abs() > 2
     return daily
 
@@ -459,12 +480,19 @@ def build_regression_model(df):
     from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
 
     users_df = df[df['user'] != 'Group-Notification'].copy()
+    if users_df.empty:
+        return {'success': False, 'error': 'No participant messages available for regression.'}
+
     daily = users_df.groupby(users_df['date'].dt.date).agg(
         count=('message', 'size'),
         avg_length=('msg_length', 'mean'),
         media_count=('has_media', 'sum'),
         emoji_count=('has_emoji', 'sum'),
     ).reset_index()
+
+    if len(daily) < 10:
+        return {'success': False, 'error': 'Need at least 10 active days to run regression and 5-fold cross-validation.'}
+
     daily['date'] = pd.to_datetime(daily['date'])
     daily['day_of_week'] = daily['date'].dt.dayofweek
     daily['month'] = daily['date'].dt.month
@@ -525,6 +553,8 @@ def build_classification_model(df):
 
     if users_df['user'].nunique() < 2:
         return {'success': False, 'error': 'Requires at least 2 distinct senders.'}
+    if len(users_df) < 15 or users_df['user'].value_counts().min() < 5:
+        return {'success': False, 'error': 'Each sender needs at least 5 non-media messages for stratified 5-fold CV.'}
 
     le = LabelEncoder()
     users_df['user_encoded'] = le.fit_transform(users_df['user'])
@@ -583,6 +613,8 @@ def build_clustering_model(df):
     from sklearn.decomposition import PCA
 
     users_df = df[(df['user'] != 'Group-Notification') & (df['has_media'] == 0)].copy()
+    if len(users_df) < 5:
+        return {'success': False, 'error': 'Need at least 5 non-media messages for K-Means clustering.'}
 
     features = ['msg_length', 'word_count', 'has_emoji', 'has_link', 'hour', 'is_weekend']
     X = users_df[features].values
@@ -638,6 +670,8 @@ def build_forecasting_model(df):
     from sklearn.metrics import mean_squared_error, mean_absolute_error
 
     users_df = df[df['user'] != 'Group-Notification'].copy()
+    if users_df.empty:
+        return {'success': False, 'error': 'No participant messages available for forecasting.'}
     daily = users_df.groupby(users_df['date'].dt.date).size().reset_index(name='count')
     daily.columns = ['date', 'count']
     daily['date'] = pd.to_datetime(daily['date'])
@@ -696,9 +730,15 @@ def add_sentiment(df):
     from textblob import TextBlob
 
     df = df.copy()
-    df['sentiment'] = df['message'].apply(
-        lambda x: round(float(TextBlob(str(x)).sentiment.polarity), 3)
-    )
+    if df.empty or 'message' not in df.columns:
+        df['sentiment'] = pd.Series(dtype='float64')
+        df['sentiment_label'] = pd.Series(dtype='object')
+        return df
+
+    df['sentiment'] = pd.to_numeric(
+        df['message'].apply(lambda x: round(float(TextBlob(str(x)).sentiment.polarity), 3)),
+        errors='coerce'
+    ).fillna(0.0).astype('float64')
     df['sentiment_label'] = df['sentiment'].apply(
         lambda x: 'Positive' if x > 0.05 else ('Negative' if x < -0.05 else 'Neutral')
     )
@@ -709,7 +749,12 @@ def sentiment_by_user(df):
     """Aggregated sentiment statistics per participant."""
     if 'sentiment' not in df.columns:
         df = add_sentiment(df)
-    users_df = df[df['user'] != 'Group-Notification']
+    if df.empty or 'user' not in df.columns:
+        return pd.DataFrame(columns=['mean', 'std', 'count'])
+    users_df = df[df['user'] != 'Group-Notification'].copy()
+    if users_df.empty:
+        return pd.DataFrame(columns=['mean', 'std', 'count'])
+    users_df['sentiment'] = pd.to_numeric(users_df['sentiment'], errors='coerce').astype('float64')
     return users_df.groupby('user')['sentiment'].agg(['mean', 'std', 'count']).round(3)
 
 
@@ -718,7 +763,12 @@ def sentiment_timeline(selected_user, df):
     if 'sentiment' not in df.columns:
         df = add_sentiment(df)
     temp = _filter_user(df, selected_user)
-    temp = temp[temp['user'] != 'Group-Notification']
+    if temp.empty:
+        return pd.DataFrame(columns=['date', 'avg_sentiment'])
+    temp = temp[temp['user'] != 'Group-Notification'].copy()
+    if temp.empty:
+        return pd.DataFrame(columns=['date', 'avg_sentiment'])
+    temp['sentiment'] = pd.to_numeric(temp['sentiment'], errors='coerce').astype('float64')
     daily_sent = temp.groupby(temp['date'].dt.floor('D'))['sentiment'].mean().reset_index()
     daily_sent.columns = ['date', 'avg_sentiment']
     daily_sent['date'] = pd.to_datetime(daily_sent['date'])
@@ -730,7 +780,11 @@ def sentiment_distribution(selected_user, df):
     if 'sentiment' not in df.columns:
         df = add_sentiment(df)
     temp = _filter_user(df, selected_user)
+    if temp.empty:
+        return pd.Series(dtype='int64')
     temp = temp[temp['user'] != 'Group-Notification']
+    if temp.empty:
+        return pd.Series(dtype='int64')
     return temp['sentiment_label'].value_counts()
 
 
@@ -852,7 +906,9 @@ def run_prompt_experiment(df, prompt_name, sample_size=15):
 
 def get_user_list(df):
     """Sorted unique participants with 'Overall' prepended."""
-    users = df[df['user'] != 'Group-Notification']['user'].unique().tolist()
+    if df.empty or 'user' not in df.columns:
+        return ['Overall']
+    users = df[df['user'] != 'Group-Notification']['user'].dropna().unique().tolist()
     users.sort()
     users.insert(0, 'Overall')
     return users

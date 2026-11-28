@@ -47,6 +47,15 @@ def load_data(text):
     return df
 
 df = load_data(raw_data)
+
+if df.empty:
+    st.warning(
+        "⚠️ **0 messages could be parsed from the uploaded file.** "
+        "Please make sure it is a standard WhatsApp `.txt` chat export "
+        "(e.g., `[15/04/26, 11:18:47 AM] Name: Message` or `15/04/2026, 11:18 am - Name: Message`)."
+    )
+    st.stop()
+
 user_list = helper.get_user_list(df)
 selected_user = st.sidebar.selectbox("Analyze as", user_list)
 
@@ -104,16 +113,19 @@ with tab1:
         st.subheader("🏆 Participant Distribution")
         counts, percent_df = helper.most_busy_users(df)
 
-        col1, col2 = st.columns(2)
-        with col1:
-            fig, ax = plt.subplots(figsize=(8, 4))
-            ax.barh(counts.index, counts.values, color=sns.color_palette("mako", len(counts)))
-            ax.set_xlabel("Message Count")
-            ax.set_title("Messages Sent per Participant")
-            ax.invert_yaxis()
-            st.pyplot(fig)
-        with col2:
-            st.dataframe(percent_df, use_container_width=True, hide_index=True)
+        if not counts.empty:
+            col1, col2 = st.columns(2)
+            with col1:
+                fig, ax = plt.subplots(figsize=(8, 4))
+                ax.barh(counts.index, counts.values, color=sns.color_palette("mako", len(counts)))
+                ax.set_xlabel("Message Count")
+                ax.set_title("Messages Sent per Participant")
+                ax.invert_yaxis()
+                st.pyplot(fig)
+            with col2:
+                st.dataframe(percent_df, use_container_width=True, hide_index=True)
+        else:
+            st.info("No participant messages found.")
 
 
 # ═════════════════════════════════════════════════════════════
@@ -126,31 +138,37 @@ with tab2:
     # Monthly timeline
     st.subheader("📅 Monthly Timeline")
     mt = helper.monthly_timeline(selected_user, df)
-    fig, ax = plt.subplots(figsize=(12, 4))
-    ax.plot(mt['time'], mt['message_count'], marker='o', color='#1E88E5', linewidth=2.5)
-    ax.fill_between(range(len(mt)), mt['message_count'], alpha=0.15, color='#1E88E5')
-    ax.set_xticks(range(len(mt)))
-    ax.set_xticklabels(mt['time'], rotation=45, ha='right')
-    ax.set_ylabel("Messages")
-    ax.set_title("Monthly Communication Volume")
-    ax.grid(axis='y', alpha=0.3)
-    st.pyplot(fig)
+    if not mt.empty:
+        fig, ax = plt.subplots(figsize=(12, 4))
+        ax.plot(mt['time'], mt['message_count'], marker='o', color='#1E88E5', linewidth=2.5)
+        ax.fill_between(range(len(mt)), mt['message_count'], alpha=0.15, color='#1E88E5')
+        ax.set_xticks(range(len(mt)))
+        ax.set_xticklabels(mt['time'], rotation=45, ha='right')
+        ax.set_ylabel("Messages")
+        ax.set_title("Monthly Communication Volume")
+        ax.grid(axis='y', alpha=0.3)
+        st.pyplot(fig)
+    else:
+        st.info("No monthly timeline data available.")
 
     st.markdown("---")
 
     # Daily timeline
     st.subheader("📆 Daily Timeline")
     dt = helper.daily_timeline(selected_user, df)
-    dt_dates = pd.to_datetime(dt['date'])
-    dt_counts = dt['message_count'].astype(float)
-    fig, ax = plt.subplots(figsize=(14, 4))
-    ax.plot(dt_dates, dt_counts, color='#43A047', linewidth=1, alpha=0.8)
-    ax.fill_between(dt_dates, dt_counts, alpha=0.15, color='#43A047')
-    ax.set_ylabel("Daily Messages")
-    ax.set_title("Daily Message Distribution")
-    ax.grid(axis='y', alpha=0.3)
-    plt.xticks(rotation=45)
-    st.pyplot(fig)
+    if not dt.empty:
+        dt_dates = pd.to_datetime(dt['date'])
+        dt_counts = dt['message_count'].astype(float)
+        fig, ax = plt.subplots(figsize=(14, 4))
+        ax.plot(dt_dates, dt_counts, color='#43A047', linewidth=1, alpha=0.8)
+        ax.fill_between(dt_dates, dt_counts, alpha=0.15, color='#43A047')
+        ax.set_ylabel("Daily Messages")
+        ax.set_title("Daily Message Distribution")
+        ax.grid(axis='y', alpha=0.3)
+        plt.xticks(rotation=45)
+        st.pyplot(fig)
+    else:
+        st.info("No daily timeline data available.")
 
     st.markdown("---")
 
@@ -274,50 +292,59 @@ with tab5:
     # Sentiment distribution
     st.subheader("📊 Sentiment Polarity Distribution")
     sent_dist = helper.sentiment_distribution(selected_user, df)
-    col1, col2 = st.columns(2)
-    with col1:
-        fig, ax = plt.subplots(figsize=(6, 4))
-        colors = {'Positive': '#43A047', 'Neutral': '#FB8C00', 'Negative': '#E53935'}
-        bar_colors = [colors.get(x, '#9E9E9E') for x in sent_dist.index]
-        ax.bar(sent_dist.index, sent_dist.values, color=bar_colors)
-        ax.set_ylabel("Message Count")
-        ax.set_title("Sentiment Classification")
-        ax.grid(axis='y', alpha=0.3)
-        st.pyplot(fig)
+    if not sent_dist.empty and sent_dist.sum() > 0:
+        col1, col2 = st.columns(2)
+        with col1:
+            fig, ax = plt.subplots(figsize=(6, 4))
+            colors = {'Positive': '#43A047', 'Neutral': '#FB8C00', 'Negative': '#E53935'}
+            bar_colors = [colors.get(x, '#9E9E9E') for x in sent_dist.index]
+            ax.bar(sent_dist.index, sent_dist.values, color=bar_colors)
+            ax.set_ylabel("Message Count")
+            ax.set_title("Sentiment Classification")
+            ax.grid(axis='y', alpha=0.3)
+            st.pyplot(fig)
 
-    with col2:
-        c1, c2, c3 = st.columns(3)
-        total = sent_dist.sum()
-        c1.metric("Positive", f"{sent_dist.get('Positive', 0)} ({sent_dist.get('Positive', 0)/total*100:.1f}%)")
-        c2.metric("Neutral", f"{sent_dist.get('Neutral', 0)} ({sent_dist.get('Neutral', 0)/total*100:.1f}%)")
-        c3.metric("Negative", f"{sent_dist.get('Negative', 0)} ({sent_dist.get('Negative', 0)/total*100:.1f}%)")
+        with col2:
+            c1, c2, c3 = st.columns(3)
+            total = sent_dist.sum()
+            c1.metric("Positive", f"{sent_dist.get('Positive', 0)} ({sent_dist.get('Positive', 0)/total*100:.1f}%)")
+            c2.metric("Neutral", f"{sent_dist.get('Neutral', 0)} ({sent_dist.get('Neutral', 0)/total*100:.1f}%)")
+            c3.metric("Negative", f"{sent_dist.get('Negative', 0)} ({sent_dist.get('Negative', 0)/total*100:.1f}%)")
+    else:
+        st.info("No sentiment data available for this selection.")
 
     st.markdown("---")
 
     if selected_user == "Overall":
         st.subheader("👤 Participant Polarity Comparison")
         sent_users = helper.sentiment_by_user(df)
-        st.dataframe(sent_users, use_container_width=True)
+        if not sent_users.empty:
+            st.dataframe(sent_users, use_container_width=True)
+        else:
+            st.info("No participant sentiment data available.")
 
     st.markdown("---")
 
     # Sentiment timeline
     st.subheader("📈 Polarity Dynamics Over Time")
     sent_timeline = helper.sentiment_timeline(selected_user, df)
-    st_dates = pd.to_datetime(sent_timeline['date'])
-    st_vals = sent_timeline['avg_sentiment'].astype(float)
-    fig, ax = plt.subplots(figsize=(14, 4))
-    ax.plot(st_dates, st_vals, color='#8E24AA', linewidth=1.2)
-    ax.axhline(y=0, color='gray', linestyle='--', alpha=0.5)
-    ax.fill_between(st_dates, st_vals,
-                     where=(st_vals >= 0), alpha=0.15, color='#43A047')
-    ax.fill_between(st_dates, st_vals,
-                     where=(st_vals < 0), alpha=0.15, color='#E53935')
-    ax.set_ylabel("Average Sentiment Score")
-    ax.set_title("Daily Average Polarity Trend")
-    ax.grid(axis='y', alpha=0.3)
-    plt.xticks(rotation=45)
-    st.pyplot(fig)
+    if not sent_timeline.empty:
+        st_dates = pd.to_datetime(sent_timeline['date'])
+        st_vals = sent_timeline['avg_sentiment'].astype(float)
+        fig, ax = plt.subplots(figsize=(14, 4))
+        ax.plot(st_dates, st_vals, color='#8E24AA', linewidth=1.2)
+        ax.axhline(y=0, color='gray', linestyle='--', alpha=0.5)
+        ax.fill_between(st_dates, st_vals,
+                         where=(st_vals >= 0), alpha=0.15, color='#43A047')
+        ax.fill_between(st_dates, st_vals,
+                         where=(st_vals < 0), alpha=0.15, color='#E53935')
+        ax.set_ylabel("Average Sentiment Score")
+        ax.set_title("Daily Average Polarity Trend")
+        ax.grid(axis='y', alpha=0.3)
+        plt.xticks(rotation=45)
+        st.pyplot(fig)
+    else:
+        st.info("No daily sentiment timeline available.")
 
     st.markdown("---")
 
@@ -374,6 +401,8 @@ with tab6:
                 ax.legend()
                 ax.grid(alpha=0.3)
                 st.pyplot(fig)
+    else:
+        st.warning(reg_result.get('error', 'Regression could not run.'))
 
     st.markdown("---")
 
@@ -415,6 +444,8 @@ with tab6:
             for name, m in clf_result['models'].items():
                 st.write(f"**{name}:**")
                 st.text(m['classification_report'])
+    else:
+        st.warning(clf_result.get('error', 'Classification could not run.'))
 
     st.markdown("---")
 
@@ -463,6 +494,8 @@ with tab6:
 
         st.write("**Centroid Feature Profiles:**")
         st.dataframe(clust_result['cluster_profiles'], use_container_width=True)
+    else:
+        st.warning(clust_result.get('error', 'Clustering could not run.'))
 
     st.markdown("---")
 
@@ -502,17 +535,20 @@ with tab7:
     # H1: Weekday vs Weekend
     st.subheader("Hypothesis 1: Weekday vs Weekend Communication Volume")
     h1 = helper.hypothesis_weekday_vs_weekend(df)
-    st.write(f"**Test Formulation:** {h1['test']}")
-    st.markdown(f"**H₀:** *{h1['null_hypothesis']}*")
-    hcol1, hcol2, hcol3, hcol4 = st.columns(4)
-    hcol1.metric("Weekday Mean (msg/day)", h1['weekday_mean'])
-    hcol2.metric("Weekend Mean (msg/day)", h1['weekend_mean'])
-    hcol3.metric("t-statistic", h1['t_statistic'])
-    hcol4.metric("p-value", h1['p_value'])
-    if h1['significant']:
-        st.success(f"✅ {h1['conclusion']}")
+    if 'error' not in h1:
+        st.write(f"**Test Formulation:** {h1['test']}")
+        st.markdown(f"**H₀:** *{h1['null_hypothesis']}*")
+        hcol1, hcol2, hcol3, hcol4 = st.columns(4)
+        hcol1.metric("Weekday Mean (msg/day)", h1['weekday_mean'])
+        hcol2.metric("Weekend Mean (msg/day)", h1['weekend_mean'])
+        hcol3.metric("t-statistic", h1['t_statistic'])
+        hcol4.metric("p-value", h1['p_value'])
+        if h1['significant']:
+            st.success(f"✅ {h1['conclusion']}")
+        else:
+            st.info(f"ℹ️ {h1['conclusion']}")
     else:
-        st.info(f"ℹ️ {h1['conclusion']}")
+        st.warning(h1['error'])
 
     st.markdown("---")
 
