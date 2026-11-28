@@ -1,10 +1,10 @@
-# 💬 WhatsApp Chat Analyzer —
+#  WhatsApp Chat Analyzer —
 
 A comprehensive WhatsApp chat analysis project demonstrating end-to-end data science capabilities directly aligned with thedata cleaning, EDA, feature engineering, hypothesis testing, machine learning (regression, classification, clustering, forecasting), NLP, GenAI prompt engineering experimentation, and an interactive Streamlit dashboard.
 
 ---
 
-## 🗂️ Project Structure
+##  Project Structure
 
 ```
 whatsapp_chat_nalysis/
@@ -20,7 +20,7 @@ whatsapp_chat_nalysis/
 
 ---
 
-## 🚀 Setup & Execution
+## Setup & Execution
 
 ### 1. Install Dependencies
 ```bash
@@ -44,7 +44,7 @@ streamlit run app.py
 
 ---
 
-## 📊 Project Phases & Technical Architecture
+## Project Phases & Technical Architecture
 
 ### Phase 1 — Data Cleaning, Transformation & Quality Assessment
 - **Engine:** [preprocessing_data.py](file:///D:/whatsapp_chat_nalysis/preprocessing_data.py)
@@ -99,7 +99,7 @@ streamlit run app.py
 - Real-time participant filtering, interactive plots, and prompt testing.
 
 
-## 🧪 Test Verification
+## test Verification
 
 To run all validation checks:
 ```bash
