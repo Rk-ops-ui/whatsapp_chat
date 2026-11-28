@@ -67,6 +67,73 @@ STOP_WORDS = set([
 
 
 # ============================================================
+# UTILITIES: SAFE CONVERSIONS & COLUMN GUARANTEE
+# ============================================================
+
+def safe_int(val):
+    """Safely cast a value to integer, converting NaN/None/errors to 0."""
+    try:
+        if pd.isna(val) or val is None or np.isnan(val):
+            return 0
+        return int(val)
+    except Exception:
+        return 0
+
+
+def ensure_columns(df):
+    """Ensure all required feature columns exist in df, computing them safely if missing."""
+    df = df.copy()
+    if 'date' in df.columns and pd.api.types.is_datetime64_any_dtype(df['date']):
+        if 'month_num' not in df.columns:
+            df['month_num'] = df['date'].dt.month
+        if 'day_name' not in df.columns:
+            df['day_name'] = df['date'].dt.day_name()
+        if 'year' not in df.columns:
+            df['year'] = df['date'].dt.year
+        if 'month' not in df.columns:
+            df['month'] = df['date'].dt.month_name()
+        if 'day' not in df.columns:
+            df['day'] = df['date'].dt.day
+        if 'hour' not in df.columns:
+            df['hour'] = df['date'].dt.hour
+        if 'period' not in df.columns:
+            df['period'] = df['date'].dt.strftime('%p')
+
+    if 'message' in df.columns:
+        if 'msg_length' not in df.columns:
+            df['msg_length'] = df['message'].astype(str).str.len()
+        if 'word_count' not in df.columns:
+            df['word_count'] = df['message'].astype(str).str.split().str.len().fillna(0)
+        else:
+            df['word_count'] = df['word_count'].fillna(0)
+
+        if 'has_media' not in df.columns:
+            df['has_media'] = df['message'].astype(str).str.contains('omitted', case=False, na=False).astype(int)
+        else:
+            df['has_media'] = df['has_media'].fillna(0).astype(int)
+
+        if 'has_link' not in df.columns:
+            df['has_link'] = df['message'].astype(str).apply(lambda x: 1 if re.search(r'https?://\S+', str(x)) else 0)
+        else:
+            df['has_link'] = df['has_link'].fillna(0).astype(int)
+
+        if 'has_emoji' not in df.columns:
+            try:
+                import emoji
+                df['has_emoji'] = df['message'].astype(str).apply(lambda x: 1 if any(c in emoji.EMOJI_DATA for c in str(x)) else 0)
+            except Exception:
+                emoji_pattern = re.compile(r'[\U00010000-\U0010ffff]', flags=re.UNICODE)
+                df['has_emoji'] = df['message'].astype(str).apply(lambda x: 1 if emoji_pattern.search(str(x)) else 0)
+        else:
+            df['has_emoji'] = df['has_emoji'].fillna(0).astype(int)
+
+    if 'day_name' in df.columns and 'is_weekend' not in df.columns:
+        df['is_weekend'] = df['day_name'].isin(['Saturday', 'Sunday']).astype(int)
+
+    return df
+
+
+# ============================================================
 # PHASE 1: DATA PREPROCESSING & QUALITY ASSESSMENT
 # ============================================================
 
@@ -75,22 +142,28 @@ def data_quality_report(df):
     Generate a data quality summary dictionary.
     Directly aligns with JD: 'Assess data quality issues and support data readiness for modelling'
     """
+    df = ensure_columns(df)
     total = len(df)
-    users_df = df[df['user'] != 'Group-Notification']
+    users_df = df[df['user'] != 'Group-Notification'] if 'user' in df.columns else df
+    date_min = df['date'].min() if 'date' in df.columns else None
+    date_max = df['date'].max() if 'date' in df.columns else None
+    date_range_str = f"{date_min.strftime('%Y-%m-%d')} to {date_max.strftime('%Y-%m-%d')}" if (pd.notna(date_min) and pd.notna(date_max)) else "N/A"
+    total_days = (date_max - date_min).days + 1 if (pd.notna(date_min) and pd.notna(date_max)) else 0
+
     return {
         'total_messages': total,
-        'total_users': users_df['user'].nunique(),
-        'date_range': f"{df['date'].min().strftime('%Y-%m-%d')} to {df['date'].max().strftime('%Y-%m-%d')}",
-        'total_days': (df['date'].max() - df['date'].min()).days + 1,
+        'total_users': users_df['user'].nunique() if 'user' in users_df.columns else 0,
+        'date_range': date_range_str,
+        'total_days': total_days,
         'null_values': int(df.isnull().sum().sum()),
         'duplicate_rows': int(df.duplicated().sum()),
-        'media_messages': int(df['has_media'].sum()),
-        'link_messages': int(df['has_link'].sum()),
-        'emoji_messages': int(df['has_emoji'].sum()),
-        'empty_messages': int(df['message'].str.strip().eq('').sum()),
-        'group_notifications': int((df['user'] == 'Group-Notification').sum()),
-        'avg_msg_length': round(users_df['msg_length'].mean(), 1) if not users_df.empty else 0.0,
-        'avg_word_count': round(users_df['word_count'].mean(), 1) if not users_df.empty else 0.0,
+        'media_messages': safe_int(df['has_media'].sum()) if 'has_media' in df.columns else 0,
+        'link_messages': safe_int(df['has_link'].sum()) if 'has_link' in df.columns else 0,
+        'emoji_messages': safe_int(df['has_emoji'].sum()) if 'has_emoji' in df.columns else 0,
+        'empty_messages': int(df['message'].astype(str).str.strip().eq('').sum()) if 'message' in df.columns else 0,
+        'group_notifications': int((df['user'] == 'Group-Notification').sum()) if 'user' in df.columns else 0,
+        'avg_msg_length': round(float(users_df['msg_length'].mean()), 1) if ('msg_length' in users_df.columns and not users_df.empty and pd.notna(users_df['msg_length'].mean())) else 0.0,
+        'avg_word_count': round(float(users_df['word_count'].mean()), 1) if ('word_count' in users_df.columns and not users_df.empty and pd.notna(users_df['word_count'].mean())) else 0.0,
     }
 
 
@@ -110,12 +183,13 @@ def fetch_stats(selected_user, df):
     Calculate summary stats for selected user or overall.
     Returns: (num_messages, num_words, num_media, num_links)
     """
+    df = ensure_columns(df)
     temp = _filter_user(df, selected_user)
-    num_messages = temp.shape[0]
-    words = temp['word_count'].sum()
-    num_media = temp['has_media'].sum()
-    num_links = temp['has_link'].sum()
-    return int(num_messages), int(words), int(num_media), int(num_links)
+    num_messages = len(temp)
+    words = temp['word_count'].fillna(0).sum() if 'word_count' in temp.columns else 0
+    num_media = temp['has_media'].fillna(0).sum() if 'has_media' in temp.columns else 0
+    num_links = temp['has_link'].fillna(0).sum() if 'has_link' in temp.columns else 0
+    return safe_int(num_messages), safe_int(words), safe_int(num_media), safe_int(num_links)
 
 
 def most_busy_users(df):
