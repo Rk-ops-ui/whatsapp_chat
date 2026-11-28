@@ -12,7 +12,7 @@ def preprocess(data):
     messages = re.split(pattern, data)[1:]
     dates = re.findall(pattern, data)
 
-    # Fallback if primary pattern didn't match
+    # Fallback if primary pattern didn't matc
     if not messages or not dates:
         fallback_pattern = r'\d{1,2}/\d{1,2}/\d{2,4},\s\d{1,2}:\d{2}\s?(?:AM|PM|am|pm|am}|pm)?\s?'
         messages = re.split(fallback_pattern, data)[1:]
