@@ -252,15 +252,24 @@ def month_activity_map(selected_user, df):
 def activity_heatmap(selected_user, df):
     """
     Pivot table of Day of Week vs Hour for heatmap rendering.
+    Always returns a complete 7x24 grid with fill_value=0.
     """
+    df = ensure_columns(df)
     temp = _filter_user(df, selected_user).copy()
-    temp['period_label'] = temp['hour'].apply(lambda h: f"{h:02d}-{(h+1) % 24:02d}")
     day_order = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+    all_hours = [f"{h:02d}-{(h+1) % 24:02d}" for h in range(24)]
+
+    if temp.empty:
+        return pd.DataFrame(0, index=day_order, columns=all_hours)
+
+    temp['period_label'] = temp['hour'].apply(
+        lambda h: f"{int(h):02d}-{(int(h)+1) % 24:02d}" if pd.notna(h) else "00-01"
+    )
     pivot = temp.pivot_table(
         index='day_name', columns='period_label', values='message',
         aggfunc='count', fill_value=0
     )
-    return pivot.reindex(day_order)
+    return pivot.reindex(index=day_order, columns=all_hours, fill_value=0)
 
 
 def create_wordcloud(selected_user, df):

@@ -187,26 +187,32 @@ with tab3:
     with col2:
         st.subheader("📊 Monthly Aggregation")
         mam = helper.month_activity_map(selected_user, df)
-        fig, ax = plt.subplots(figsize=(8, 4))
-        ax.bar(mam.index, mam.values, color=sns.color_palette("flare", len(mam)))
-        ax.set_ylabel("Messages")
-        ax.set_title("Activity by Month")
-        plt.xticks(rotation=45, ha='right')
-        ax.grid(axis='y', alpha=0.3)
-        st.pyplot(fig)
+        if len(mam) > 0:
+            fig, ax = plt.subplots(figsize=(8, 4))
+            ax.bar(mam.index, mam.values, color=sns.color_palette("flare", len(mam)))
+            ax.set_ylabel("Messages")
+            ax.set_title("Activity by Month")
+            plt.xticks(rotation=45, ha='right')
+            ax.grid(axis='y', alpha=0.3)
+            st.pyplot(fig)
+        else:
+            st.info("No monthly activity recorded.")
 
     st.markdown("---")
 
     # Heatmap
     st.subheader("🔥 24-Hour Activity Heatmap (Day of Week × Hour)")
     heatmap_data = helper.activity_heatmap(selected_user, df)
-    fig, ax = plt.subplots(figsize=(16, 5))
-    sns.heatmap(heatmap_data, cmap="YlGnBu", linewidths=0.5, ax=ax,
-                annot=True, fmt='.0f', cbar_kws={'label': 'Messages'})
-    ax.set_title("Hourly Intensity Heatmap")
-    ax.set_xlabel("Hour Interval")
-    ax.set_ylabel("")
-    st.pyplot(fig)
+    if heatmap_data is not None and heatmap_data.size > 0:
+        fig, ax = plt.subplots(figsize=(16, 5))
+        sns.heatmap(heatmap_data, cmap="YlGnBu", linewidths=0.5, ax=ax,
+                    annot=True, fmt='.0f', cbar_kws={'label': 'Messages'})
+        ax.set_title("Hourly Intensity Heatmap")
+        ax.set_xlabel("Hour Interval")
+        ax.set_ylabel("")
+        st.pyplot(fig)
+    else:
+        st.info("No activity data available to generate heatmap.")
 
 
 # ═════════════════════════════════════════════════════════════
